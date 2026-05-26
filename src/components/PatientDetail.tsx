@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FhirApiClient, FhirObservation, FhirPatient } from "../fhir/FhirApiClient";
+import { FhirApiClient, FhirMedia, FhirObservation, FhirPatient } from "../fhir/FhirApiClient";
 import {
   formatDateTime,
   observationLabel,
@@ -17,6 +17,7 @@ interface Props {
 export function PatientDetail({ client, patientId, onBack }: Props) {
   const [patient, setPatient] = useState<FhirPatient | null>(null);
   const [observations, setObservations] = useState<FhirObservation[]>([]);
+  const [media, setMedia] = useState<FhirMedia[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -28,10 +29,12 @@ export function PatientDetail({ client, patientId, onBack }: Props) {
       setError(null);
       setPatient(null);
       setObservations([]);
+      setMedia([]);
 
-      const [pRes, oRes] = await Promise.all([
+      const [pRes, oRes, mRes] = await Promise.all([
         client.getPatient(patientId),
         client.getObservationsForPatient(patientId),
+        client.getMediaForPatient(patientId),
       ]);
 
       if (cancelled) return;
@@ -42,6 +45,10 @@ export function PatientDetail({ client, patientId, onBack }: Props) {
       if (oRes.ok && oRes.data?.entry) {
         setObservations(oRes.data.entry.map((e) => e.resource));
       }
+
+      if (mRes.ok && mRes.data?.entry) {
+        setMedia(mRes.data.entry.map((e) => e.resource));
+      }
       setLoading(false);
     };
 
@@ -50,6 +57,9 @@ export function PatientDetail({ client, patientId, onBack }: Props) {
       cancelled = true;
     };
   }, [client, patientId]);
+
+  const measurements = observations.filter((o) => o.valueQuantity);
+  const findings = observations.filter((o) => !o.valueQuantity);
 
   return (
     <>
@@ -81,10 +91,38 @@ export function PatientDetail({ client, patientId, onBack }: Props) {
 
           <div className="card">
             <h3 className="section-title plain">
-              Observations ({observations.length})
+              Foot measurements ({measurements.length})
             </h3>
-            {observations.length === 0 ? (
-              <p className="hint">No observations recorded.</p>
+            {measurements.length === 0 ? (
+              <p className="hint">No measurements recorded.</p>
+            ) : (
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Measurement</th>
+                    <th>Value</th>
+                    <th>Effective</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {measurements.map((o) => (
+                    <tr key={o.id}>
+                      <td>{observationLabel(o)}</td>
+                      <td>{observationValue(o)}</td>
+                      <td>{formatDateTime(o.effectiveDateTime)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <div className="card">
+            <h3 className="section-title plain">
+              Findings ({findings.length})
+            </h3>
+            {findings.length === 0 ? (
+              <p className="hint">No findings recorded.</p>
             ) : (
               <table className="table">
                 <thead>
@@ -96,7 +134,7 @@ export function PatientDetail({ client, patientId, onBack }: Props) {
                   </tr>
                 </thead>
                 <tbody>
-                  {observations.map((o) => (
+                  {findings.map((o) => (
                     <tr key={o.id}>
                       <td>{observationLabel(o)}</td>
                       <td>{observationValue(o)}</td>
@@ -106,6 +144,42 @@ export function PatientDetail({ client, patientId, onBack }: Props) {
                   ))}
                 </tbody>
               </table>
+            )}
+          </div>
+
+          <div className="card">
+            <h3 className="section-title plain">
+              Foot images ({media.length})
+            </h3>
+            {media.length === 0 ? (
+              <p className="hint">No images uploaded.</p>
+            ) : (
+              <div className="media-grid">
+                {media.map((m) => {
+                  const url = m.content?.url;
+                  const title =
+                    m.content?.title ?? m.bodySite?.text ?? "Foot image";
+                  return (
+                    <figure key={m.id} className="media-tile">
+                      {url ? (
+                        <a href={url} target="_blank" rel="noreferrer">
+                          <img
+                            src={url}
+                            alt={title}
+                            className="media-thumb"
+                            loading="lazy"
+                          />
+                        </a>
+                      ) : (
+                        <div className="media-thumb media-thumb-missing">
+                          (no preview)
+                        </div>
+                      )}
+                      <figcaption className="media-caption">{title}</figcaption>
+                    </figure>
+                  );
+                })}
+              </div>
             )}
           </div>
         </>

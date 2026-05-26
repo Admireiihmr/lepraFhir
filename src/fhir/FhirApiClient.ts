@@ -31,6 +31,21 @@ export interface FhirObservation {
   meta?: { lastUpdated?: string };
 }
 
+export interface FhirMedia {
+  resourceType: "Media";
+  id?: string;
+  status?: string;
+  subject?: { reference?: string };
+  createdDateTime?: string;
+  bodySite?: { text?: string };
+  content?: {
+    contentType?: string;
+    url?: string;
+    title?: string;
+  };
+  meta?: { lastUpdated?: string };
+}
+
 export interface SearchBundle<T> {
   resourceType: "Bundle";
   type: string;
@@ -93,6 +108,15 @@ export class FhirApiClient {
     return this.run<SearchBundle<FhirObservation>>(() =>
       this.http.get(
         `/Observation?subject=Patient/${patientId}&_tag=${tag}&_count=${count}&_sort=-_lastUpdated`,
+      ),
+    );
+  }
+
+  getMediaForPatient(patientId: string, count = 20) {
+    const tag = encodeURIComponent(APP_TAG_FILTER);
+    return this.run<SearchBundle<FhirMedia>>(() =>
+      this.http.get(
+        `/Media?subject=Patient/${patientId}&_tag=${tag}&_count=${count}&_sort=-_lastUpdated`,
       ),
     );
   }

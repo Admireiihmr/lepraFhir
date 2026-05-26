@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Routes, Route, useNavigate, useParams } from "react-router-dom";
+import { Routes, Route, Navigate, useNavigate, useParams } from "react-router-dom";
+import { onAuthStateChanged, type User } from "firebase/auth";
+import { getFirebaseAuth, isFirebaseConfigured } from "./firebase/config";
+import { ADMIN_EMAIL, isAdminSession, subscribeAdmin } from "./auth/adminAuth";
+import { AuthPage } from "./components/AuthPage";
 import { Sidebar } from "./components/Sidebar";
 import { PatientForm } from "./components/PatientForm";
 import { ProviderForm } from "./components/ProviderForm";
@@ -59,6 +63,31 @@ export default function App() {
   const [patientsLoading, setPatientsLoading] = useState(false);
   const [patientsError, setPatientsError] = useState<string | null>(null);
 
+  const [user, setUser] = useState<User | null>(null);
+  const [adminActive, setAdminActive] = useState<boolean>(() => isAdminSession());
+  const [authReady, setAuthReady] = useState(false);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured()) {
+      setAuthReady(true);
+      return;
+    }
+    const unsubscribe = onAuthStateChanged(getFirebaseAuth(), (u) => {
+      setUser(u);
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => subscribeAdmin(setAdminActive), []);
+
+  const signedIn = Boolean(user) || adminActive;
+  const sidebarUser: User | { displayName: string; email: string } | null = user
+    ? user
+    : adminActive
+      ? { displayName: "Admin", email: ADMIN_EMAIL }
+      : null;
+
   const client = useMemo(() => new FhirApiClient(baseUrl), [baseUrl]);
 
   const loadPatients = useCallback(async () => {
@@ -77,17 +106,29 @@ export default function App() {
   }, [client]);
 
   useEffect(() => {
-    loadPatients();
-  }, [loadPatients]);
+    if (signedIn) loadPatients();
+  }, [loadPatients, signedIn]);
+
+  if (!authReady) {
+    return <div className="auth-shell"><div className="auth-loading">Loading…</div></div>;
+  }
+
+  if (!signedIn || !sidebarUser) {
+    return <AuthPage />;
+  }
 
   return (
     <div className="layout">
-      <Sidebar />
+      <Sidebar user={sidebarUser} isAdmin={adminActive} />
 
       <main className="main">
         <Routes>
           <Route
             path="/"
+            element={<Navigate to={adminActive ? "/admin/dashboard" : "/patient"} replace />}
+          />
+          <Route
+            path="/patient"
             element={
               <NewPatientPage
                 client={client}
@@ -109,8 +150,24 @@ export default function App() {
             }
           />
           <Route
+            path="/admin/dashboard"
+            element={
+              <DashboardRoute
+                client={client}
+                patients={patients}
+                loading={patientsLoading}
+                error={patientsError}
+                onRefresh={loadPatients}
+              />
+            }
+          />
+          <Route
             path="/patient/:id"
             element={<PatientDetailRoute client={client} />}
+          />
+          <Route
+            path="*"
+            element={<Navigate to={adminActive ? "/admin/dashboard" : "/patient"} replace />}
           />
         </Routes>
       </main>
@@ -172,7 +229,7 @@ function NewPatientPage({ client, baseUrl, onPatientCreated }: NewPatientPagePro
   return (
     <>
       <div className="page-header">
-        <h1 className="page-title">New patient intake</h1>
+        <h1 className="page-title">Leprasy Foot Measurement Application</h1>
       </div>
 
       <div className="card">
@@ -232,13 +289,13 @@ function NewPatientPage({ client, baseUrl, onPatientCreated }: NewPatientPagePro
           disabled={submitting}
           onClick={handleSubmit}
         >
-          {submitting ? "Submitting…" : "Submit to FHIR server"}
+          {submitting ? "Submitting…" : "SUBMIT"}
         </button>
         {showErrors && !valid && (
           <span className="field-err">Fix the highlighted fields.</span>
         )}
       </div>
-
+      
       <BundlePreview
         bundle={bundle}
         response={response}
@@ -258,7 +315,7 @@ function PatientDetailRoute({ client }: { client: FhirApiClient }) {
     <PatientDetail
       client={client}
       patientId={id}
-      onBack={() => navigate("/dashboard")}
+      onBack={() => navigate(-1)}
     />
   );
 }
